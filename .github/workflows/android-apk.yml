@@ -1,0 +1,57 @@
+name: Build Android Test APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'rounder.html'
+      - '.github/workflows/android-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Prepare safe web app
+        run: |
+          mkdir -p www
+          cp rounder.html www/index.html
+          python3 - <<'PY'
+          import re, json, base64, pathlib
+          p = pathlib.Path("www/index.html")
+          s = p.read_text(encoding="utf-8")
+          m = re.search(r'const DATA=(\{.*?\});\s*function decodePage', s, re.S)
+          if not m:
+              raise SystemExit("Could not locate embedded page data")
+          data = json.loads(m.group(1))
+          safe_page = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AEGIS Learning Hub</title><style>body{margin:0;padding:24px;background:#050508;color:#e4c36d;font:16px Arial;line-height:1.6}main{max-width:760px;margin:auto}section{background:#111;padding:18px;border:1px solid #806a35;border-radius:14px;margin:14px 0}h1{color:#e4c36d}p{color:#ddd}</style></head><body><main><h1>AEGIS Learning Hub</h1><section><h2>Safe Test Build</h2><p>This Android test version keeps the harmless Happiness and Genius Lab areas. The AEGIS tools page has been disabled in this build.</p></section><section><h2>Digital Safety</h2><p>Learn privacy, account protection, consent, and responsible technology use. Only test on devices and accounts you own or have permission to use.</p></section></main></body></html>"""
+          data["ages"] = base64.b64encode(safe_page.encode("utf-8")).decode("ascii")
+          replacement = "const DATA=" + json.dumps(data, separators=(",", ":")) + ";"
+          s = s[:m.start()] + replacement + s[m.end():]
+          p.write_text(s, encoding="utf-8")
+          PY
+      - name: Create Capacitor Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "Second Demo Test" com.hasnain.seconddemo --web-dir=www
+          npx cap add android
+          npx cap sync android
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: second-demo-test-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
